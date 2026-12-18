@@ -509,12 +509,14 @@ window.addEventListener('pointerdown', (e) => {
   emptyTap = null;
   e.stopPropagation();
   controls.enabled = false;
-  selectModule(p.m);
-  if (p.hit.object.userData && p.hit.object.userData.isLiftPart) { showLiftInfo(p.m); drag = null; return; }
   dragPlane.constant = -((p.m.userData.mountY || 0) + (layerOf(p.m.userData) === 'up' ? p.m.userData.H / 2 : 400));
-  if (!raycaster.ray.intersectPlane(dragPlane, planePt)) return;
-  drag = { m: p.m, grab: alongOf(p.m.userData.wall, planePt) - p.m.userData.s, sx: e.clientX, sy: e.clientY, moved: false };
-  try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
+  drag = null;
+  if (raycaster.ray.intersectPlane(dragPlane, planePt)) {
+    drag = { m: p.m, grab: alongOf(p.m.userData.wall, planePt) - p.m.userData.s, sx: e.clientX, sy: e.clientY, moved: false };
+    try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
+  }
+  try { selectModule(p.m); } catch (err) { setTimeout(() => { throw err; }); }
+  if (p.hit.object.userData && p.hit.object.userData.isLiftPart) { try { showLiftInfo(p.m); } catch (err) {} drag = null; }
 }, true);
 
 ['touchstart', 'touchmove'].forEach(n => {
