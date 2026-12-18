@@ -131,7 +131,7 @@ function costModule(u, P) {
   return r;
 }
 
-function costCalc(P, frontKey, mods, ctInfo, hingeKey, drawerKey, drawerName) {
+function costCalc(P, frontKey, mods, ctInfo, hingeKey, drawerKey, drawerName, hingeName) {
   hingeKey = hingeKey || 'hinge';
   drawerKey = drawerKey || 'drawer_ball';
   const cutF = (frontKey === 'front_ldsp' || frontKey.indexOf('front_panel') === 0);
@@ -152,7 +152,7 @@ function costCalc(P, frontKey, mods, ctInfo, hingeKey, drawerKey, drawerName) {
     ['Материалы', 'ЛХДФ 3 мм (задняя стенка), с отходами', tot.hdf * w, 'м²', P.hdf],
     ['Материалы', 'Распил и кромление корпуса', tot.body, 'м²', P.cut_body],
     ['Материалы', 'Распил и кромка фасадов', cutF ? tot.front : 0, 'м²', P.cut_front],
-    ['Фурнитура', 'Петли', tot.hinges, 'шт.', P[hingeKey]],
+    ['Фурнитура', 'Петли' + (hingeName ? ': ' + hingeName : ''), tot.hinges, 'шт.', P[hingeKey]],
     ['Фурнитура', 'Евровинты', tot.confirm, 'шт.', P.confirm],
     ['Фурнитура', 'Ручки', tot.handles, 'шт.', P.handle],
     ['Фурнитура', 'Ящики: ' + (drawerName || 'шариковые направляющие'), tot.drawers, 'шт.', P[drawerKey]],
@@ -187,7 +187,7 @@ function costCollect() {
   const HK = { generic: 'hinge', blum_clip: 'hinge_blum', hettich_sensys: 'hinge_hettich', hafele_metalla: 'hinge_hafele' };
   const DK = { generic: 'drawer_ball', blum_tandembox: 'drawer_tandembox', blum_legrabox: 'drawer_legrabox', blum_merivobox: 'drawer_merivobox', hettich_quadro: 'drawer_quadro', hettich_innotech: 'drawer_atira', makmart_indigo: 'drawer_indigo' };
   const dsys = HARDWARE.drawer.find(x => x.id === currentDrawer);
-  return costCalc(costPrices, costFrontType, modules.map(m => m.userData), ctInfo, HK[currentHinge] || 'hinge', DK[currentDrawer] || 'drawer_ball', dsys ? dsys.name : '');
+  return costCalc(costPrices, costFrontType, modules.map(m => m.userData), ctInfo, HK[currentHinge] || 'hinge', DK[currentDrawer] || 'drawer_ball', dsys ? dsys.name : '', (HARDWARE.hinge.find(x => x.id === currentHinge) || {}).name);
 }
 
 // ---- форматирование ----
@@ -393,12 +393,251 @@ function mdfBuild() {
   if (sel) { sel.innerHTML = ''; fillSelect(sel, HARDWARE.drawer); sel.value = currentDrawer; }
 })();
 
+
+// ===== Проекты: сохранение и загрузка =====
+const PROJ_KEYS = ['type', 'W', 'H', 'D', 'T', 'Legs_H', 'side', 'wall', 's', 'fp', 'upper', 'upperHandle', 'lift', 'liftH', 'liftMech', 'liftOpen', 'shelves', 'shelfGap', 'shelfStep', 'mountY'];
+const PROJ_STORE = 'kitchenProjects_v1', PROJ_AUTO = 'kitchenAutosave_v1';
+let projFrontType = 'ЛДСП';
+const projSurf = { door: { color: 0xc49a62, decor: null }, body: { color: 0xf1f2f6, decor: null }, hdf: { color: 0xc9b79a, decor: null } };
+
+(function trackSurfaces() {
+  const origSet = window.setSurface, origLoad = window.loadDecorTexture;
+  if (typeof origSet !== 'function' || typeof origLoad !== 'function') return;
+  window.loadDecorTexture = function (d, done) {
+    return origLoad(d, function (tex) {
+      try { tex.__decor = { name: d.name, file: d.file, scaleMm: d.scaleMm, color: d.color }; } catch (e) {}
+      done(tex);
+    });
+  };
+  window.setSurface = function (mat, color, tex) {
+    const key = (mat === doorMat) ? 'door' : (mat === bodyMat ? 'body' : (mat === hdfMat ? 'hdf' : null));
+    if (key) {
+      let c = color;
+      try { c = (typeof color === 'number') ? color : new THREE.Color(color).getHex(); } catch (e) {}
+      projSurf[key] = { color: c, decor: (tex && tex.__decor) ? tex.__decor : null };
+    }
+    return origSet.apply(this, arguments);
+  };
+})();
+
+function projGather(name) {
+  return {
+    app: 'kitchen', v: 1, name: name,
+    room: { w: wallLength, d: roomDepth, h: roomHeight },
+    hardware: { hinge: currentHinge, drawer: currentDrawer, handle: currentHandle },
+    front: { type: projFrontType, brand: mdfBrand, rough: doorMat.roughness },
+    surf: JSON.parse(JSON.stringify(projSurf)),
+    handleMat: { color: handleMat.color.getHex(), roughness: handleMat.roughness, metalness: handleMat.metalness },
+    ct: { on: CT.on, type: CT.type, thick: CT.thick, decor: CT.decor, overhang: CT.overhang, splash: CT.splash, texScale: CT.texScale },
+    modules: modules.map(g => { const o = {}; PROJ_KEYS.forEach(k => { if (g.userData[k] !== undefined) o[k] = g.userData[k]; }); return o; })
+  };
+}
+
+function projClear() {
+  modules.slice().forEach(m => scene.remove(m));
+  modules.length = 0;
+  selectModule(null);
+}
+
+function projApply(p) {
+  if (!p || p.app !== 'kitchen' || !Array.isArray(p.modules)) throw new Error('Это не файл проекта кухни');
+  projClear();
+  if (p.room) {
+    document.getElementById('room-w').value = p.room.w;
+    document.getElementById('room-d').value = p.room.d;
+    document.getElementById('room-h').value = p.room.h;
+    applyRoom();
+  }
+  if (p.hardware) {
+    if (p.hardware.hinge) { setHinge(p.hardware.hinge); const sh = document.getElementById('hinge-select'); if (sh) sh.value = p.hardware.hinge; }
+    if (p.hardware.drawer) { setDrawerSys(p.hardware.drawer); const sd = document.getElementById('drawer-select'); if (sd) sd.value = p.hardware.drawer; }
+    if (p.hardware.handle) {
+      const idx = HANDLE_TYPES.findIndex(t => t.id === p.hardware.handle);
+      const el = document.getElementById('handle-models').children[idx];
+      if (idx >= 0 && el) setHandleModel(p.hardware.handle, el);
+    }
+  }
+  if (p.handleMat) { handleMat.color.setHex(p.handleMat.color); handleMat.roughness = p.handleMat.roughness; handleMat.metalness = p.handleMat.metalness; }
+  if (p.front) {
+    if (p.front.brand) mdfBrand = p.front.brand;
+    const tab = [...document.querySelectorAll('.mat-tab')].find(t => (t.getAttribute('onclick') || '').indexOf("'" + p.front.type + "'") >= 0);
+    if (tab) window.setMaterialType(tab, p.front.type);
+    if (typeof p.front.rough === 'number') doorMat.roughness = p.front.rough;
+  }
+  if (p.surf) {
+    [['door', doorMat], ['body', bodyMat], ['hdf', hdfMat]].forEach(([k, mat]) => {
+      const st = p.surf[k];
+      if (!st) return;
+      if (st.decor && st.decor.file) loadDecorTexture(st.decor, (tex) => setSurface(mat, 0xffffff, tex));
+      else setSurface(mat, st.color);
+    });
+  }
+  p.modules.forEach(u => {
+    const g = new THREE.Group();
+    Object.assign(g.userData, u);
+    buildModuleGeometry(g, u.type, u.W, u.H, u.D, u.T, u.Legs_H);
+    placeModule(g);
+    scene.add(g);
+    modules.push(g);
+  });
+  if (p.ct) {
+    Object.assign(CT, p.ct);
+    const set = (id, v) => { const e = document.getElementById(id); if (e) e.value = v; };
+    const txt = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+    set('ct-ov', CT.overhang); txt('ct-ov-val', CT.overhang);
+    set('ct-ts', CT.texScale); txt('ct-ts-val', CT.texScale);
+    try { ctApplyLook(); } catch (e) {}
+    ctRenderUI();
+  }
+}
+
+// ---- хранилище ----
+function projList() { try { return JSON.parse(localStorage.getItem(PROJ_STORE) || '{}'); } catch (e) { return {}; } }
+function projPut(all) { localStorage.setItem(PROJ_STORE, JSON.stringify(all)); }
+function projAutoGet() { try { return JSON.parse(localStorage.getItem(PROJ_AUTO) || 'null'); } catch (e) { return null; } }
+
+let projLastAuto = '';
+setInterval(() => {
+  try {
+    if (!modules.length) return;
+    const str = JSON.stringify(projGather('Автосохранение'));
+    if (str === projLastAuto) return;
+    projLastAuto = str;
+    const p = JSON.parse(str); p.saved = new Date().toISOString();
+    localStorage.setItem(PROJ_AUTO, JSON.stringify(p));
+  } catch (e) {}
+}, 4000);
+
+// ---- окно проектов ----
+const projModal = document.createElement('div');
+projModal.style.cssText = costModal.style.cssText;
+projModal.style.width = 'min(560px,94vw)';
+projModal.style.zIndex = '61';
+projModal.innerHTML = `
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+    <h2 style="margin:0;">Проект</h2>
+    <button class="btn-small" id="proj-close">Закрыть ✕</button>
+  </div>
+  <div id="proj-body" style="overflow:auto;flex:1;min-height:0;-webkit-overflow-scrolling:touch;"></div>`;
+document.body.appendChild(projModal);
+
+const projBtn = document.createElement('button');
+projBtn.className = 'btn-small';
+projBtn.textContent = '💾 Проект';
+projBtn.style.cssText = 'position:absolute;top:72px;left:calc(50% + 110px);z-index:11;font-weight:700;min-height:48px;padding:0 20px;';
+document.body.appendChild(projBtn);
+
+let projName = 'Кухня';
+function projFmtDate(iso) { try { return new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
+function projMsg(t) { const e = document.getElementById('proj-msg'); if (e) e.textContent = t; }
+
+function projMkBtn(text, fn, primary) {
+  const b = document.createElement('button');
+  b.className = 'btn-small';
+  b.textContent = text;
+  b.style.cssText = 'min-height:44px;padding:0 14px;' + (primary ? 'font-weight:700;' : '');
+  b.onclick = fn;
+  return b;
+}
+
+function projRender() {
+  const body = document.getElementById('proj-body');
+  body.innerHTML = '';
+  const lab = document.createElement('label'); lab.textContent = 'Название проекта'; body.appendChild(lab);
+  const inp = document.createElement('input');
+  inp.type = 'text'; inp.value = projName;
+  inp.style.cssText = 'width:100%;padding:12px 14px;border:1px solid rgba(255,255,255,.8);border-radius:14px;box-sizing:border-box;font-size:15px;background:rgba(255,255,255,.6);margin:6px 0 10px;';
+  inp.oninput = () => { projName = inp.value; };
+  body.appendChild(inp);
+
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px;';
+  row.appendChild(projMkBtn('Сохранить в браузере', () => {
+    const name = (projName || 'Кухня').trim() || 'Кухня';
+    const all = projList();
+    if (all[name] && !confirm('Проект «' + name + '» уже есть. Заменить?')) return;
+    const p = projGather(name); p.saved = new Date().toISOString();
+    try { all[name] = p; projPut(all); projRender(); projMsg('Сохранено: ' + name); }
+    catch (e) { projMsg('Не удалось сохранить: ' + e.message); }
+  }, true));
+  row.appendChild(projMkBtn('Скачать файл', () => {
+    const name = (projName || 'Кухня').trim() || 'Кухня';
+    const p = projGather(name); p.saved = new Date().toISOString();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(p, null, 1)], { type: 'application/json' }));
+    a.download = name + '.kitchen.json';
+    a.click();
+    projMsg('Файл скачан: ' + name + '.kitchen.json');
+  }));
+  const fileLab = document.createElement('label');
+  fileLab.className = 'btn-small';
+  fileLab.style.cssText = 'min-height:44px;padding:0 14px;display:inline-flex;align-items:center;cursor:pointer;';
+  fileLab.textContent = 'Открыть файл';
+  const fi = document.createElement('input');
+  fi.type = 'file'; fi.accept = '.json,application/json'; fi.style.display = 'none';
+  fi.onchange = () => {
+    const f = fi.files && fi.files[0];
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      try { const p = JSON.parse(rd.result); projApply(p); if (p.name) projName = p.name; projClose(); }
+      catch (e) { projMsg('Не удалось открыть: ' + e.message); }
+    };
+    rd.readAsText(f);
+  };
+  fileLab.appendChild(fi);
+  row.appendChild(fileLab);
+  body.appendChild(row);
+  const msg = document.createElement('div');
+  msg.id = 'proj-msg'; msg.style.cssText = 'font-size:12px;color:var(--ink2);min-height:18px;margin-bottom:6px;';
+  body.appendChild(msg);
+
+  const h = document.createElement('h3'); h.textContent = 'Сохранённые проекты'; body.appendChild(h);
+  const entries = [];
+  const auto = projAutoGet();
+  if (auto && auto.modules && auto.modules.length) entries.push({ key: null, p: auto, label: 'Автосохранение' });
+  const all = projList();
+  Object.keys(all).sort((a, b) => String(all[b].saved).localeCompare(String(all[a].saved))).forEach(k => entries.push({ key: k, p: all[k], label: k }));
+  if (!entries.length) {
+    const e = document.createElement('div'); e.style.cssText = 'color:var(--ink2);font-size:13px;padding:6px 0;'; e.textContent = 'Пока ничего нет.'; body.appendChild(e);
+  }
+  entries.forEach(en => {
+    const r = document.createElement('div');
+    r.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid rgba(255,255,255,.6);';
+    const t = document.createElement('div');
+    t.style.cssText = 'flex:1;font-size:14px;';
+    t.textContent = en.label + ' · ' + en.p.modules.length + ' мод. · ' + projFmtDate(en.p.saved);
+    r.appendChild(t);
+    r.appendChild(projMkBtn('Открыть', () => {
+      if (modules.length && !confirm('Текущий проект будет заменён. Открыть?')) return;
+      try { projApply(en.p); if (en.key) projName = en.key; projClose(); } catch (e) { projMsg('Не удалось открыть: ' + e.message); }
+    }, true));
+    if (en.key) r.appendChild(projMkBtn('Удалить', () => {
+      if (!confirm('Удалить проект «' + en.key + '»?')) return;
+      const a2 = projList(); delete a2[en.key]; projPut(a2); projRender();
+    }));
+    body.appendChild(r);
+  });
+
+  const nb = projMkBtn('Новый проект (очистить сцену)', () => {
+    if (modules.length && !confirm('Убрать все модули со сцены? Несохранённое пропадёт.')) return;
+    projClear(); projName = 'Кухня'; projClose();
+  });
+  nb.style.marginTop = '12px';
+  body.appendChild(nb);
+}
+function projOpen() { projRender(); projModal.style.display = 'flex'; }
+function projClose() { projModal.style.display = 'none'; }
+projBtn.onclick = projOpen;
+document.getElementById('proj-close').onclick = projClose;
+
 // ---- связь с остальным интерфейсом ----
 (function hook() {
   const origMat = window.setMaterialType;
   const MAP = { 'ЛДСП': 'front_ldsp', 'МДФ Пленка': 'front_film', 'МДФ Эмаль': 'front_enamel', 'Дерево': 'front_wood' };
   if (typeof origMat === 'function') {
     window.setMaterialType = function (tab, type) {
+      projFrontType = type;
       costFrontType = (type === 'МДФ Панели') ? 'front_panel_' + mdfBrand : (MAP[type] || 'front_ldsp');
       const r = origMat(tab, type);
       if (type === 'МДФ Панели') mdfBuild();
@@ -409,6 +648,8 @@ function mdfBuild() {
   if (typeof origPresent === 'function') {
     window.setPresent = function (on) {
       costBtn.style.display = on ? 'none' : 'block';
+      projBtn.style.display = on ? 'none' : 'block';
+      if (on) projClose();
       if (on) costClose();
       return origPresent(on);
     };
