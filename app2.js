@@ -65,6 +65,17 @@ function setFalsePanel(v) {
   clampSides();
 }
 
+function toggleHandleSide() {
+  const m = selectedModule;
+  if (!m) return;
+  const u = m.userData;
+  if (!(u.type === 'door1' || u.type === 'wall1' || u.type === 'corner' || (u.type === 'tower' && u.upper !== 'double'))) return;
+  u.upperHandle = (u.upperHandle === 'left') ? 'right' : 'left';
+  buildModuleGeometry(m, u.type, u.W, u.H, u.D, u.T, u.Legs_H);
+  placeModule(m);
+  selectModule(m);
+}
+
 function deleteSelectedModule() {
   if (!selectedModule) return;
   scene.remove(selectedModule);
@@ -98,8 +109,14 @@ function selectModule(mod) {
   $('corner-side').style.display = (type === 'corner') ? 'block' : 'none';
   $('side-left').classList.toggle('active', u.side === 'left');
   $('side-right').classList.toggle('active', u.side === 'right');
-  $('fp-box').style.display = (type === 'corner' || upLayer) ? 'none' : 'block';
-  $('fp-btn').textContent = 'Фальш-панель 50 мм: ' + FP_NAMES[u.fp || 'none'];
+  const fpVisible = !(type === 'corner' || upLayer);
+  const canHand = (type === 'door1' || type === 'wall1' || type === 'corner' || (type === 'tower' && u.upper !== 'double'));
+  $('fp-btn').style.display = fpVisible ? 'block' : 'none';
+  $('hand-btn').style.display = canHand ? 'block' : 'none';
+  $('opt-row').style.display = (fpVisible || canHand) ? 'flex' : 'none';
+  $('fp-btn').textContent = 'Вставка 50 мм' + { none: '', left: ' ←', right: ' →' }[u.fp || 'none'];
+  $('fp-btn').classList.toggle('on', (u.fp || 'none') !== 'none');
+  $('hand-btn').textContent = 'Ручка ' + (u.upperHandle === 'left' ? '←' : '→');
 
   $('tower-box').style.display = (type === 'tower') ? 'block' : 'none';
   if (type === 'tower') {
@@ -109,7 +126,6 @@ function selectModule(mod) {
     $('val-mod-h').innerText = u.H + u.Legs_H;
     $('up-single').classList.toggle('active', u.upper !== 'double');
     $('up-double').classList.toggle('active', u.upper === 'double');
-    $('up-single').textContent = (u.upper === 'double') ? 'Одинарный' : 'Одинарный · ручка ' + (u.upperHandle === 'left' ? 'слева' : 'справа');
 
     $('lift-check').checked = !!u.lift;
     $('lift-box').style.display = u.lift ? 'block' : 'none';
@@ -204,8 +220,7 @@ const isTower = () => selectedModule && selectedModule.userData.type === 'tower'
 function setTowerUpper(v) {
   if (!isTower()) return;
   const u = selectedModule.userData;
-  if (v === 'single' && u.upper !== 'double') u.upperHandle = (u.upperHandle === 'left') ? 'right' : 'left';
-  else u.upper = v;
+  u.upper = v;
   rebuildTower(selectedModule);
 }
 function setShelves(v) { if (!isTower()) return; selectedModule.userData.shelves = v; rebuildTower(selectedModule); }
@@ -383,13 +398,20 @@ function setLdspTarget(t, el) {
   el.classList.add('active');
   ldspTarget = t;
 }
+const texCache = {};
+function decorBase(d) { return d.file.replace(/\.[^./\\]+$/, '') + '.jpg'; }
 function loadDecorTexture(d, done) {
-  new THREE.TextureLoader().load('textures/ldsp/' + encodeURI(d.file), (tex) => {
+  const apply = (tex) => {
     const k = 1000 / (d.scaleMm || 1000);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(k, k);
-    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     done(tex);
+  };
+  if (texCache[d.file]) { apply(texCache[d.file]); return; }
+  const loader = new THREE.TextureLoader();
+  loader.load('textures/ldsp_1k/' + encodeURI(decorBase(d)), (tex) => { texCache[d.file] = tex; apply(tex); }, undefined, () => {
+    loader.load('textures/ldsp/' + encodeURI(d.file), (tex) => { texCache[d.file] = tex; apply(tex); });
   });
 }
 function applyDecor(d, el) {
@@ -410,7 +432,18 @@ function addSwatch(grid, d, handler) {
   const div = document.createElement('div');
   div.className = 'color-circle';
   div.title = d.name;
-  div.style.background = d.file ? `url("textures/ldsp/${encodeURI(d.file)}") center/cover` : d.color;
+  div.style.background = d.color || '#dddddd';
+  if (d.file) {
+    const showImg = (src) => { div.style.background = 'url("' + src + '") center/cover'; };
+    const im = new Image();
+    im.onload = () => showImg(im.src);
+    im.onerror = () => {
+      const im2 = new Image();
+      im2.onload = () => showImg(im2.src);
+      im2.src = 'textures/ldsp/' + encodeURI(d.file);
+    };
+    im.src = 'textures/ldsp_thumbs/' + encodeURI(decorBase(d));
+  }
   div.onclick = () => handler(d, div);
   grid.appendChild(div);
 }
@@ -475,6 +508,7 @@ window.addEventListener('pointerdown', (e) => {
   if (!p) { emptyTap = { x: e.clientX, y: e.clientY }; return; }
   emptyTap = null;
   e.stopPropagation();
+  controls.enabled = false;
   selectModule(p.m);
   if (p.hit.object.userData && p.hit.object.userData.isLiftPart) { showLiftInfo(p.m); drag = null; return; }
   dragPlane.constant = -((p.m.userData.mountY || 0) + (layerOf(p.m.userData) === 'up' ? p.m.userData.H / 2 : 400));
@@ -497,6 +531,7 @@ window.addEventListener('pointermove', (e) => {
 });
 
 window.addEventListener('pointerup', (e) => {
+  controls.enabled = true;
   if (emptyTap) {
     if (Math.hypot(e.clientX - emptyTap.x, e.clientY - emptyTap.y) < 6) { selectModule(null); hideLiftInfo(); }
     emptyTap = null;
@@ -511,7 +546,7 @@ window.addEventListener('pointerup', (e) => {
   drag = null;
   if (wasMoved && !presentMode) clampSides();
 });
-window.addEventListener('pointercancel', () => { drag = null; emptyTap = null; });
+window.addEventListener('pointercancel', () => { drag = null; emptyTap = null; controls.enabled = true; });
 
 // ---- рамка выбранного модуля ----
 let selOutline = null;
