@@ -155,7 +155,7 @@ function ctComputeRuns() {
 function ctLayout() {
   const runs = ctComputeRuns();
   runs.forEach(r => {
-    r.depth = Math.max(...r.mods.map(m => GAP + m.userData.D + m.userData.T)) + CT.overhang;
+    r.depth = Math.max(...r.mods.map(m => modGap(m.userData) + m.userData.D + m.userData.T)) + CT.overhang;
     r.baseY = Math.max(...r.mods.map(m => m.userData.Legs_H + m.userData.H));
   });
   runs.forEach(r => {
@@ -245,15 +245,23 @@ function ctRebuild() {
   }
 }
 
-let ctLastSig = '';
+let ctLastSig = '', ctLastBuild = 0;
 function ctSignature() {
   return JSON.stringify([CT.on, CT.type, CT.thick, CT.overhang, CT.splash, wallLength, roomDepth,
     modules.map(m => { const u = m.userData; return [u.type, u.wall, u.s, u.W, u.fp, u.D, u.T, u.H, u.Legs_H]; })]);
 }
 function ctLoop() {
   requestAnimationFrame(ctLoop);
+  const dragging = (typeof drag !== 'undefined') && drag && drag.moved && !drag.pivotOnly;
+  ctGroup.visible = !dragging;
+  if (dragging) return;
   const sig = ctSignature();
-  if (sig !== ctLastSig) { ctLastSig = sig; ctRebuild(); }
+  if (sig === ctLastSig) return;
+  const now = performance.now();
+  if (now - ctLastBuild < 120) return;
+  ctLastSig = sig;
+  ctLastBuild = now;
+  try { ctRebuild(); } catch (err) { console.error(err); }
 }
 
 // ---- интерфейс ----
