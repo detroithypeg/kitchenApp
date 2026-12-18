@@ -514,7 +514,12 @@ window.addEventListener('pointerdown', (e) => {
   dragPlane.constant = -((p.m.userData.mountY || 0) + (layerOf(p.m.userData) === 'up' ? p.m.userData.H / 2 : 400));
   if (!raycaster.ray.intersectPlane(dragPlane, planePt)) return;
   drag = { m: p.m, grab: alongOf(p.m.userData.wall, planePt) - p.m.userData.s, sx: e.clientX, sy: e.clientY, moved: false };
+  try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
 }, true);
+
+['touchstart', 'touchmove'].forEach(n => {
+  renderer.domElement.addEventListener(n, (ev) => { if (drag && !drag.pivotOnly) ev.preventDefault(); }, { passive: false });
+});
 
 window.addEventListener('pointermove', (e) => {
   if (!drag) return;
