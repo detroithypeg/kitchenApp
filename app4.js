@@ -5,7 +5,6 @@ const PRICE_DEFS = [
   ['Материалы', [
     ['waste', 'Отходы раскроя', '%', 12],
     ['ldsp_body', 'ЛДСП 16 мм (корпус)', 'м²', 800],
-    ['front_ldsp', 'Фасады: ЛДСП 16 мм', 'м²', 800],
     ['front_film', 'Фасады: МДФ в плёнке', 'м²', 5000],
     ['front_enamel', 'Фасады: МДФ эмаль (условная цена)', 'м²', 6500],
     ['front_panel_egger', 'Фасады: МДФ панели Egger', 'м²', 3000],
@@ -13,7 +12,7 @@ const PRICE_DEFS = [
     ['front_wood', 'Фасады: массив', 'м²', 14000],
     ['hdf', 'ЛХДФ 3 мм (задняя стенка)', 'м²', 200],
     ['cut_body', 'Распил и кромление корпуса', 'м²', 1000],
-    ['cut_front', 'Распил и кромка фасадов (ЛДСП и МДФ панели)', 'м²', 1000]
+    ['cut_front', 'Распил и кромка фасадов (МДФ панели)', 'м²', 1000]
   ]],
   ['Фурнитура', [
     ['hinge', 'Петля с доводчиком (универсальная)', 'шт.', 150],
@@ -38,6 +37,14 @@ const PRICE_DEFS = [
     ['ct_stone', 'Искусственный камень (условная цена)', 'м²', 40000],
     ['ct_quartz', 'Кварц (условная цена)', 'м²', 55000]
   ]],
+  ['Шкафы: наполнение AKS и система', [
+    ['rod_m', 'Штанга AKS (за погонный метр)', 'м.п.', 195],
+    ['rod_holder', 'Штангодержатель AKS', 'шт.', 15],
+    ['pantograph', 'Пантограф AKS LIFT', 'шт.', 4500],
+    ['trouser', 'Брючница выдвижная (цена не задана)', 'шт.', 0],
+    ['shoes', 'Обувница выдвижная (цена не задана)', 'шт.', 0],
+    ['slide_door', 'Раздвижная система купе, на одну дверь (цена не задана)', 'шт.', 0]
+  ]],
   ['Работа и прочее', [
     ['appliances', 'Техника, мойка, смесители (вручную)', 'сумма', 0],
     ['markup', 'Наценка на себестоимость', '%', 120],
@@ -45,10 +52,11 @@ const PRICE_DEFS = [
   ]]
 ];
 
-const COST_STORE = 'kitchenPrices_v4';
+const COST_STORE = 'kitchenPrices_v5';
 const costPrices = {};
 let costCurrency = '₽';
-let costFrontType = 'front_ldsp';
+let costFrontType = 'front_film';
+ldspTarget = 'body';
 (function loadPrices() {
   PRICE_DEFS.forEach(g => g[1].forEach(d => { costPrices[d[0]] = d[3]; }));
   try {
@@ -134,7 +142,7 @@ function costModule(u, P) {
 function costCalc(P, frontKey, mods, ctInfo, hingeKey, drawerKey, drawerName, hingeName) {
   hingeKey = hingeKey || 'hinge';
   drawerKey = drawerKey || 'drawer_ball';
-  const cutF = (frontKey === 'front_ldsp' || frontKey.indexOf('front_panel') === 0);
+  const cutF = (frontKey.indexOf('front_panel') === 0);
   const w = 1 + P.waste / 100;
   const tot = { body: 0, front: 0, hdf: 0, edgeF: 0, edgeB: 0, hinges: 0, handles: 0, drawers: 0, legs: 0, lift: 0, liftN: 0, confirm: 0 };
   const perModule = [];
@@ -176,6 +184,13 @@ function costCalc(P, frontKey, mods, ctInfo, hingeKey, drawerKey, drawerName, hi
 const COST_NAMES = { door1: 'Тумба 1 дверь', door2: 'Тумба 2 двери', drawers2: 'Тумба 2 ящика', drawers3: 'Тумба 3 ящика', corner: 'Угловая тумба', tower: 'Пенал', wall1: 'Навесной 1 дверь', wall2: 'Навесной 2 двери', wallLift: 'Навесной с подъёмником', mezz: 'Антресоль' };
 const COST_WALLS = { back: 'задняя стена', left: 'левая стена', right: 'правая стена' };
 const CT_NAMES = { post: 'Столешница постформинг', compact: 'Столешница компакт-плита', stone: 'Столешница искусственный камень', quartz: 'Столешница кварц' };
+
+function costGetKeys() {
+  const HK = { generic: 'hinge', blum_clip: 'hinge_blum', hettich_sensys: 'hinge_hettich', hafele_metalla: 'hinge_hafele' };
+  const DK = { generic: 'drawer_ball', blum_tandembox: 'drawer_tandembox', blum_legrabox: 'drawer_legrabox', blum_merivobox: 'drawer_merivobox', hettich_quadro: 'drawer_quadro', hettich_innotech: 'drawer_atira', makmart_indigo: 'drawer_indigo' };
+  const dsys = HARDWARE.drawer.find(x => x.id === currentDrawer), hs = HARDWARE.hinge.find(x => x.id === currentHinge);
+  return { frontKey: costFrontType, hingeKey: HK[currentHinge] || 'hinge', hingeName: hs ? hs.name : '', drawerKey: DK[currentDrawer] || 'drawer_ball', drawerName: dsys ? dsys.name : '' };
+}
 
 function costCollect() {
   let ctInfo = null;
@@ -397,7 +412,7 @@ function mdfBuild() {
 // ===== Проекты: сохранение и загрузка =====
 const PROJ_KEYS = ['type', 'W', 'H', 'D', 'T', 'Legs_H', 'side', 'wall', 's', 'fp', 'upper', 'upperHandle', 'lift', 'liftH', 'liftMech', 'liftOpen', 'shelves', 'shelfGap', 'shelfStep', 'mountY'];
 const PROJ_STORE = 'kitchenProjects_v1', PROJ_AUTO = 'kitchenAutosave_v1';
-let projFrontType = 'ЛДСП';
+let projFrontType = 'МДФ Пленка';
 const projSurf = { door: { color: 0xc49a62, decor: null }, body: { color: 0xf1f2f6, decor: null }, hdf: { color: 0xc9b79a, decor: null } };
 
 (function trackSurfaces() {
@@ -429,7 +444,9 @@ function projGather(name) {
     surf: JSON.parse(JSON.stringify(projSurf)),
     handleMat: { color: handleMat.color.getHex(), roughness: handleMat.roughness, metalness: handleMat.metalness },
     ct: { on: CT.on, type: CT.type, thick: CT.thick, decor: CT.decor, overhang: CT.overhang, splash: CT.splash, texScale: CT.texScale },
-    modules: modules.map(g => { const o = {}; PROJ_KEYS.forEach(k => { if (g.userData[k] !== undefined) o[k] = g.userData[k]; }); return o; })
+    mode: (window.wdActive && window.wdExport && window.wdExport().on) ? 'wardrobe' : 'kitchen',
+    wardrobe: (window.wdExport && window.wdActive && window.wdActive()) ? window.wdExport() : undefined,
+    modules: (window.wdKitchenModules ? window.wdKitchenModules() : modules).map(g => { const o = {}; PROJ_KEYS.forEach(k => { if (g.userData[k] !== undefined) o[k] = g.userData[k]; }); return o; })
   };
 }
 
@@ -441,6 +458,7 @@ function projClear() {
 
 function projApply(p) {
   if (!p || p.app !== 'kitchen' || !Array.isArray(p.modules)) throw new Error('Это не файл проекта кухни');
+  if (window.wdExitMode) window.wdExitMode();
   projClear();
   if (p.room) {
     document.getElementById('room-w').value = p.room.w;
@@ -480,6 +498,7 @@ function projApply(p) {
     scene.add(g);
     modules.push(g);
   });
+  if (p.wardrobe && window.wdImport) window.wdImport(Object.assign({}, p.wardrobe, { on: p.mode === 'wardrobe' }));
   if (p.ct) {
     Object.assign(CT, p.ct);
     const set = (id, v) => { const e = document.getElementById(id); if (e) e.value = v; };
@@ -499,7 +518,7 @@ function projAutoGet() { try { return JSON.parse(localStorage.getItem(PROJ_AUTO)
 let projLastAuto = '';
 setInterval(() => {
   try {
-    if (!modules.length) return;
+    if (!(window.wdKitchenModules ? window.wdKitchenModules() : modules).length && !(window.wdActive && window.wdActive())) return;
     const str = JSON.stringify(projGather('Автосохранение'));
     if (str === projLastAuto) return;
     projLastAuto = str;
@@ -634,11 +653,11 @@ document.getElementById('proj-close').onclick = projClose;
 // ---- связь с остальным интерфейсом ----
 (function hook() {
   const origMat = window.setMaterialType;
-  const MAP = { 'ЛДСП': 'front_ldsp', 'МДФ Пленка': 'front_film', 'МДФ Эмаль': 'front_enamel', 'Дерево': 'front_wood' };
+  const MAP = { 'МДФ Пленка': 'front_film', 'МДФ Эмаль': 'front_enamel', 'Дерево': 'front_wood' };
   if (typeof origMat === 'function') {
     window.setMaterialType = function (tab, type) {
       projFrontType = type;
-      costFrontType = (type === 'МДФ Панели') ? 'front_panel_' + mdfBrand : (MAP[type] || 'front_ldsp');
+      costFrontType = (type === 'МДФ Панели') ? 'front_panel_' + mdfBrand : (MAP[type] || 'front_film');
       const r = origMat(tab, type);
       if (type === 'МДФ Панели') mdfBuild();
       return r;

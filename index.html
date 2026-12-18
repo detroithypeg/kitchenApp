@@ -99,6 +99,7 @@ input[type=number],select{width:100%;padding:12px 14px;border:1px solid rgba(255
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="textures/decors.js"></script>
 <script src="textures/mdf_decors.js"></script>
+<script src="textures/mdf_agt.js"></script>
 <script src="textures/countertops/decors.js"></script>
 <script src="models/handles/handles.js"></script>
 </head>
@@ -251,8 +252,7 @@ input[type=number],select{width:100%;padding:12px 14px;border:1px solid rgba(255
 
   <details class="acc" open><summary>Материал и цвет фасадов</summary><div class="acc-body">
     <div class="mat-tabs">
-      <div class="mat-tab active" onclick="setMaterialType(this,'ЛДСП')">ЛДСП</div>
-      <div class="mat-tab" onclick="setMaterialType(this,'МДФ Пленка')">МДФ Плёнка</div>
+      <div class="mat-tab active" onclick="setMaterialType(this,'МДФ Пленка')">МДФ Плёнка</div>
       <div class="mat-tab" onclick="setMaterialType(this,'МДФ Эмаль')">МДФ Эмаль</div>
       <div class="mat-tab" onclick="setMaterialType(this,'Дерево')">Дерево</div>
     </div>
@@ -269,23 +269,12 @@ input[type=number],select{width:100%;padding:12px 14px;border:1px solid rgba(255
     <div id="front-name" style="font-size:12px;color:var(--ink2);margin:-6px 0 6px;"></div>
   </div></details>
 
-  <details class="acc"><summary>Цвет корпуса</summary><div class="acc-body"><div class="color-palette">
-    <div class="color-circle active" style="background:#f1f2f6;" title="Белый Базовый" onclick="setBodyColor(0xf1f2f6,this)"></div>
-    <div class="color-circle" style="background:#3d3d3d;" title="Серый Графит" onclick="setBodyColor(0x3d3d3d,this)"></div>
-    <div class="color-circle" style="background:#b88b4a;" title="Дуб Вотан" onclick="setBodyColor(0xb88b4a,this)"></div>
-    <div class="color-circle" style="background:#dcd8d0;" title="Кашемир Серый" onclick="setBodyColor(0xdcd8d0,this)"></div>
-  </div></div></details>
-
   <details class="acc"><summary>Задняя стенка (ЛХДФ)</summary><div class="acc-body">
     <div class="color-palette" id="hdf-grid"></div>
     <div id="hdf-name" style="font-size:12px;color:var(--ink2);margin:-6px 0 10px;"></div>
   </div></details>
 
-  <details class="acc"><summary>Декоры ЛДСП (из папки)</summary><div class="acc-body">
-    <div class="mat-tabs">
-      <div class="mat-tab active" onclick="setLdspTarget('front',this)">Фасады и цоколь</div>
-      <div class="mat-tab" onclick="setLdspTarget('body',this)">Корпус</div>
-    </div>
+  <details class="acc"><summary>Корпус</summary><div class="acc-body">
     <div class="color-palette" id="ldsp-grid"></div>
     <div id="decor-name" style="font-size:12px;color:var(--ink2);margin:-6px 0 10px;"></div>
   </div></details>
@@ -362,6 +351,7 @@ window.addEventListener('error', function (e) {
 <script src="app2.js"></script>
 <script src="app3.js"></script>
 <script src="app4.js"></script>
+<script src="app5.js"></script>
 <script>
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
