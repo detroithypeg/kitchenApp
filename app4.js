@@ -4,37 +4,41 @@
 const PRICE_DEFS = [
   ['Материалы', [
     ['waste', 'Отходы раскроя', '%', 12],
-    ['ldsp_body', 'ЛДСП 16 мм (корпус)', 'м²', 1200],
-    ['front_ldsp', 'Фасады: ЛДСП 16 мм', 'м²', 1800],
-    ['front_film', 'Фасады: МДФ плёнка', 'м²', 4500],
-    ['front_enamel', 'Фасады: МДФ эмаль', 'м²', 6500],
-    ['front_wood', 'Фасады: дерево', 'м²', 9000],
-    ['hdf', 'ЛХДФ 3 мм (задняя стенка)', 'м²', 250],
-    ['edge_front', 'Кромка фасадов (2 мм)', 'м.п.', 60],
-    ['edge_body', 'Кромка корпуса (0,4 мм)', 'м.п.', 15]
+    ['ldsp_body', 'ЛДСП 16 мм (корпус)', 'м²', 800],
+    ['front_ldsp', 'Фасады: ЛДСП 16 мм', 'м²', 800],
+    ['front_film', 'Фасады: МДФ в плёнке', 'м²', 5000],
+    ['front_enamel', 'Фасады: ЛМДФ', 'м²', 3000],
+    ['front_wood', 'Фасады: массив', 'м²', 14000],
+    ['hdf', 'ЛХДФ 3 мм (задняя стенка)', 'м²', 200],
+    ['cut_body', 'Распил и кромление корпуса', 'м²', 1000],
+    ['cut_front', 'Распил и кромка фасадов (ЛДСП и ЛМДФ)', 'м²', 1000]
   ]],
   ['Фурнитура', [
-    ['hinge', 'Петля с доводчиком', 'шт.', 150],
-    ['handle', 'Ручка', 'шт.', 300],
-    ['drawer', 'Система ящика (направляющие, комплект)', 'шт.', 2500],
+    ['hinge', 'Петля с доводчиком (универсальная)', 'шт.', 150],
+    ['hinge_blum', 'Петля Blum', 'шт.', 500],
+    ['hinge_hettich', 'Петля Hettich', 'шт.', 350],
+    ['hinge_hafele', 'Петля Häfele (цена не задана)', 'шт.', 150],
+    ['handle', 'Ручка', 'шт.', 350],
     ['leg', 'Ножка цоколя', 'шт.', 40],
-    ['lift_default', 'Подъёмный механизм (если модель не выбрана)', 'шт.', 3000]
+    ['confirm', 'Евровинт (конфирмат 7х50)', 'шт.', 2.7],
+    ['drawer', 'Система ящика (условная цена)', 'шт.', 2500],
+    ['lift_default', 'Подъёмный механизм (условная цена)', 'шт.', 3000]
   ]],
   ['Столешница', [
-    ['ct_post', 'Постформинг', 'м²', 12000],
-    ['ct_compact', 'Компакт-плита', 'м²', 25000],
-    ['ct_stone', 'Искусственный камень', 'м²', 40000],
-    ['ct_quartz', 'Кварц', 'м²', 55000]
+    ['ct_post', 'Постформинг', 'м.п.', 4000],
+    ['ct_compact', 'Компакт-плита (условная цена)', 'м²', 25000],
+    ['ct_stone', 'Искусственный камень (условная цена)', 'м²', 40000],
+    ['ct_quartz', 'Кварц (условная цена)', 'м²', 55000]
   ]],
   ['Работа и прочее', [
-    ['assembly', 'Сборка и монтаж одного модуля', 'шт.', 1500],
+    ['assembly', 'Сборка и монтаж одного модуля (условная цена)', 'шт.', 1500],
     ['appliances', 'Техника, мойка, смесители (вручную)', 'сумма', 0],
     ['delivery', 'Доставка и прочее (вручную)', 'сумма', 0],
     ['markup', 'Наценка на себестоимость', '%', 30]
   ]]
 ];
 
-const COST_STORE = 'kitchenPrices_v1';
+const COST_STORE = 'kitchenPrices_v2';
 const costPrices = {};
 let costCurrency = '₽';
 let costFrontType = 'front_ldsp';
@@ -54,7 +58,7 @@ function costHingeCount(h) { return h <= 1000 ? 2 : (h <= 1500 ? 3 : (h <= 2000 
 
 function costModule(u, P) {
   const W = u.W, H = u.H, D = u.D, T = u.T, L = u.Legs_H;
-  const r = { body: 0, front: 0, hdf: 0, edgeF: 0, edgeB: 0, hinges: 0, handles: 0, drawers: 0, legs: 0, lift: 0, liftN: 0 };
+  const r = { body: 0, front: 0, hdf: 0, edgeF: 0, edgeB: 0, hinges: 0, handles: 0, drawers: 0, legs: 0, lift: 0, liftN: 0, confirm: 0 };
   const a = (w, h) => w * h / 1e6, mm = v => v / 1000;
   const up = (layerOf(u) === 'up');
   const body = (w, h) => { r.body += a(w, h); };
@@ -79,6 +83,7 @@ function costModule(u, P) {
     r.drawers += 1; r.handles += 1;
   };
 
+  r.confirm = up ? 8 : 12;
   body(W, D); edgeB(W);
   body(H - T, D); body(H - T, D); edgeB(2 * (H - T));
   if (u.type === 'tower' || up) { body(W - 2 * T, D); edgeB(W - 2 * T); }
@@ -117,31 +122,37 @@ function costModule(u, P) {
   return r;
 }
 
-function costCalc(P, frontKey, mods, ctInfo) {
+function costCalc(P, frontKey, mods, ctInfo, hingeKey) {
+  hingeKey = hingeKey || 'hinge';
+  const cutF = (frontKey === 'front_ldsp' || frontKey === 'front_enamel');
   const w = 1 + P.waste / 100;
-  const tot = { body: 0, front: 0, hdf: 0, edgeF: 0, edgeB: 0, hinges: 0, handles: 0, drawers: 0, legs: 0, lift: 0, liftN: 0 };
+  const tot = { body: 0, front: 0, hdf: 0, edgeF: 0, edgeB: 0, hinges: 0, handles: 0, drawers: 0, legs: 0, lift: 0, liftN: 0, confirm: 0 };
   const perModule = [];
   mods.forEach(u => {
     const r = costModule(u, P);
     Object.keys(tot).forEach(k => { tot[k] += r[k]; });
     const sum = r.body * w * P.ldsp_body + r.front * w * P[frontKey] + r.hdf * w * P.hdf +
-      r.edgeF * P.edge_front + r.edgeB * P.edge_body + r.hinges * P.hinge + r.handles * P.handle +
-      r.drawers * P.drawer + r.legs * P.leg + r.lift + P.assembly;
+      r.body * P.cut_body + (cutF ? r.front * P.cut_front : 0) + r.hinges * P[hingeKey] + r.handles * P.handle +
+      r.drawers * P.drawer + r.legs * P.leg + r.confirm * P.confirm + r.lift + P.assembly;
     perModule.push({ u, sum });
   });
   const lines = [
     ['Материалы', 'ЛДСП 16 мм (корпус), с отходами', tot.body * w, 'м²', P.ldsp_body],
     ['Материалы', 'Фасады и цоколь, с отходами', tot.front * w, 'м²', P[frontKey]],
     ['Материалы', 'ЛХДФ 3 мм (задняя стенка), с отходами', tot.hdf * w, 'м²', P.hdf],
-    ['Материалы', 'Кромка фасадов', tot.edgeF, 'м.п.', P.edge_front],
-    ['Материалы', 'Кромка корпуса', tot.edgeB, 'м.п.', P.edge_body],
-    ['Фурнитура', 'Петли', tot.hinges, 'шт.', P.hinge],
+    ['Материалы', 'Распил и кромление корпуса', tot.body, 'м²', P.cut_body],
+    ['Материалы', 'Распил и кромка фасадов', cutF ? tot.front : 0, 'м²', P.cut_front],
+    ['Фурнитура', 'Петли', tot.hinges, 'шт.', P[hingeKey]],
+    ['Фурнитура', 'Евровинты', tot.confirm, 'шт.', P.confirm],
     ['Фурнитура', 'Ручки', tot.handles, 'шт.', P.handle],
     ['Фурнитура', 'Системы ящиков', tot.drawers, 'шт.', P.drawer],
     ['Фурнитура', 'Ножки', tot.legs, 'шт.', P.leg],
     ['Фурнитура', 'Подъёмные механизмы', tot.liftN, 'шт.', tot.liftN ? tot.lift / tot.liftN : 0]
   ];
-  if (ctInfo && ctInfo.area > 0) lines.push(['Столешница', ctInfo.name + ', длина ' + Math.round(ctInfo.len) + ' мм', ctInfo.area, 'м²', P['ct_' + ctInfo.type]]);
+  if (ctInfo && ctInfo.area > 0) {
+    if (ctInfo.type === 'post') lines.push(['Столешница', ctInfo.name, ctInfo.len / 1000, 'м.п.', P.ct_post]);
+    else lines.push(['Столешница', ctInfo.name + ', длина ' + Math.round(ctInfo.len) + ' мм', ctInfo.area, 'м²', P['ct_' + ctInfo.type]]);
+  }
   lines.push(['Работа и прочее', 'Сборка и монтаж модулей', mods.length, 'шт.', P.assembly]);
   if (P.appliances) lines.push(['Работа и прочее', 'Техника, мойка, смесители', 1, 'сумма', P.appliances]);
   if (P.delivery) lines.push(['Работа и прочее', 'Доставка и прочее', 1, 'сумма', P.delivery]);
@@ -164,7 +175,8 @@ function costCollect() {
     ctLayout().forEach(r => { const L = r.end - r.start; if (L >= 20) { area += L * r.depth / 1e6; len += L; } });
     ctInfo = { area, len, type: CT.type, name: CT_NAMES[CT.type] };
   }
-  return costCalc(costPrices, costFrontType, modules.map(m => m.userData), ctInfo);
+  const HK = { generic: 'hinge', blum_clip: 'hinge_blum', hettich_sensys: 'hinge_hettich', hafele_metalla: 'hinge_hafele' };
+  return costCalc(costPrices, costFrontType, modules.map(m => m.userData), ctInfo, HK[currentHinge] || 'hinge');
 }
 
 // ---- форматирование ----
