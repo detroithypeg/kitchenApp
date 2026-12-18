@@ -8,8 +8,8 @@ const PRICE_DEFS = [
     ['front_ldsp', 'Фасады: ЛДСП 16 мм', 'м²', 800],
     ['front_film', 'Фасады: МДФ в плёнке', 'м²', 5000],
     ['front_enamel', 'Фасады: МДФ эмаль (условная цена)', 'м²', 6500],
-    ['front_panel_kastamonu', 'Фасады: МДФ панели Kastamonu', 'м²', 3000],
     ['front_panel_egger', 'Фасады: МДФ панели Egger', 'м²', 3000],
+    ['front_panel_agt', 'Фасады: МДФ панели AGT', 'м²', 3000],
     ['front_wood', 'Фасады: массив', 'м²', 14000],
     ['hdf', 'ЛХДФ 3 мм (задняя стенка)', 'м²', 200],
     ['cut_body', 'Распил и кромление корпуса', 'м²', 1000],
@@ -23,7 +23,13 @@ const PRICE_DEFS = [
     ['handle', 'Ручка', 'шт.', 350],
     ['leg', 'Ножка цоколя', 'шт.', 40],
     ['confirm', 'Евровинт (конфирмат 7х50)', 'шт.', 2.7],
-    ['drawer', 'Система ящика (условная цена)', 'шт.', 2500],
+    ['drawer_ball', 'Ящик: шариковые направляющие (комплект)', 'шт.', 700],
+    ['drawer_tandembox', 'Ящик: Blum TANDEMBOX (комплект)', 'шт.', 5000],
+    ['drawer_legrabox', 'Ящик: Blum LEGRABOX (комплект)', 'шт.', 10000],
+    ['drawer_merivobox', 'Ящик: Blum MERIVOBOX (комплект)', 'шт.', 6000],
+    ['drawer_quadro', 'Ящик: Hettich Quadro V6 скрытого монтажа (направляющие)', 'шт.', 2000],
+    ['drawer_atira', 'Ящик: Hettich InnoTech Atira (комплект)', 'шт.', 4000],
+    ['drawer_indigo', 'Ящик: Makmart Indigo (комплект)', 'шт.', 3000],
     ['lift_default', 'Подъёмный механизм (условная цена)', 'шт.', 3000]
   ]],
   ['Столешница', [
@@ -39,7 +45,7 @@ const PRICE_DEFS = [
   ]]
 ];
 
-const COST_STORE = 'kitchenPrices_v3';
+const COST_STORE = 'kitchenPrices_v4';
 const costPrices = {};
 let costCurrency = '₽';
 let costFrontType = 'front_ldsp';
@@ -55,7 +61,7 @@ function costSavePrices() {
 }
 
 // ==PURE==
-function costHingeCount(h) { return h <= 1000 ? 2 : (h <= 1500 ? 3 : (h <= 2000 ? 4 : 5)); }
+function costHingeCount(h) { const H = Math.round(h) + 4; return H < 1000 ? 2 : (H <= 1500 ? 3 : (H <= 2000 ? 4 : 5)); }
 
 function costModule(u, P) {
   const W = u.W, H = u.H, D = u.D, T = u.T, L = u.Legs_H;
@@ -120,11 +126,14 @@ function costModule(u, P) {
       r.lift += liftPrice(); r.liftN += 1;
     }
   }
+  if (typeof u.handleCount === 'number') r.handles = u.handleCount;
+  if (typeof u.hingeCount === 'number') r.hinges = u.hingeCount;
   return r;
 }
 
-function costCalc(P, frontKey, mods, ctInfo, hingeKey) {
+function costCalc(P, frontKey, mods, ctInfo, hingeKey, drawerKey, drawerName) {
   hingeKey = hingeKey || 'hinge';
+  drawerKey = drawerKey || 'drawer_ball';
   const cutF = (frontKey === 'front_ldsp' || frontKey.indexOf('front_panel') === 0);
   const w = 1 + P.waste / 100;
   const tot = { body: 0, front: 0, hdf: 0, edgeF: 0, edgeB: 0, hinges: 0, handles: 0, drawers: 0, legs: 0, lift: 0, liftN: 0, confirm: 0 };
@@ -134,7 +143,7 @@ function costCalc(P, frontKey, mods, ctInfo, hingeKey) {
     Object.keys(tot).forEach(k => { tot[k] += r[k]; });
     const sum = r.body * w * P.ldsp_body + r.front * w * P[frontKey] + r.hdf * w * P.hdf +
       r.body * P.cut_body + (cutF ? r.front * P.cut_front : 0) + r.hinges * P[hingeKey] + r.handles * P.handle +
-      r.drawers * P.drawer + r.legs * P.leg + r.confirm * P.confirm + r.lift;
+      r.drawers * P[drawerKey] + r.legs * P.leg + r.confirm * P.confirm + r.lift;
     perModule.push({ u, sum });
   });
   const lines = [
@@ -146,7 +155,7 @@ function costCalc(P, frontKey, mods, ctInfo, hingeKey) {
     ['Фурнитура', 'Петли', tot.hinges, 'шт.', P[hingeKey]],
     ['Фурнитура', 'Евровинты', tot.confirm, 'шт.', P.confirm],
     ['Фурнитура', 'Ручки', tot.handles, 'шт.', P.handle],
-    ['Фурнитура', 'Системы ящиков', tot.drawers, 'шт.', P.drawer],
+    ['Фурнитура', 'Ящики: ' + (drawerName || 'шариковые направляющие'), tot.drawers, 'шт.', P[drawerKey]],
     ['Фурнитура', 'Ножки', tot.legs, 'шт.', P.leg],
     ['Фурнитура', 'Подъёмные механизмы', tot.liftN, 'шт.', tot.liftN ? tot.lift / tot.liftN : 0]
   ];
@@ -176,7 +185,9 @@ function costCollect() {
     ctInfo = { area, len, type: CT.type, name: CT_NAMES[CT.type] };
   }
   const HK = { generic: 'hinge', blum_clip: 'hinge_blum', hettich_sensys: 'hinge_hettich', hafele_metalla: 'hinge_hafele' };
-  return costCalc(costPrices, costFrontType, modules.map(m => m.userData), ctInfo, HK[currentHinge] || 'hinge');
+  const DK = { generic: 'drawer_ball', blum_tandembox: 'drawer_tandembox', blum_legrabox: 'drawer_legrabox', blum_merivobox: 'drawer_merivobox', hettich_quadro: 'drawer_quadro', hettich_innotech: 'drawer_atira', makmart_indigo: 'drawer_indigo' };
+  const dsys = HARDWARE.drawer.find(x => x.id === currentDrawer);
+  return costCalc(costPrices, costFrontType, modules.map(m => m.userData), ctInfo, HK[currentHinge] || 'hinge', DK[currentDrawer] || 'drawer_ball', dsys ? dsys.name : '');
 }
 
 // ---- форматирование ----
@@ -187,7 +198,7 @@ function costQty(n) { return (Math.round(n * 100) / 100).toLocaleString('ru-RU')
 let costTab = 'sum';
 const costModal = document.createElement('div');
 costModal.id = 'cost-modal';
-costModal.style.cssText = 'display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(760px,94vw);max-height:88dvh;overflow:auto;z-index:60;border-radius:28px;padding:18px;box-sizing:border-box;background:var(--glass);backdrop-filter:blur(var(--blur)) saturate(180%);-webkit-backdrop-filter:blur(var(--blur)) saturate(180%);border:var(--glass-border);box-shadow:var(--glass-shadow);';
+costModal.style.cssText = 'display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(760px,94vw);max-height:88dvh;overflow:hidden;flex-direction:column;z-index:60;border-radius:28px;padding:18px;box-sizing:border-box;background:var(--glass);backdrop-filter:blur(var(--blur)) saturate(180%);-webkit-backdrop-filter:blur(var(--blur)) saturate(180%);border:var(--glass-border);box-shadow:var(--glass-shadow);';
 costModal.innerHTML = `
   <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
     <h2 style="margin:0;">Смета</h2>
@@ -200,7 +211,7 @@ costModal.innerHTML = `
     <div class="mat-tab active" id="cost-tab-sum">Расчёт</div>
     <div class="mat-tab" id="cost-tab-prices">Цены</div>
   </div>
-  <div id="cost-body"></div>`;
+  <div id="cost-body" style="overflow:auto;flex:1;min-height:0;-webkit-overflow-scrolling:touch;"></div>`;
 document.body.appendChild(costModal);
 
 const costBtn = document.createElement('button');
@@ -231,7 +242,7 @@ function costRenderSum() {
     const u = p.u;
     html += '<tr style="border-top:1px solid rgba(255,255,255,.6);">' + costTd((i + 1) + '. ' + (COST_NAMES[u.type] || u.type) + ' ' + u.W + ' мм, ' + (COST_WALLS[u.wall] || '')) + costTd(costFmt(p.sum), true, true) + '</tr>';
   });
-  html += '</table><div style="font-size:11px;color:var(--ink2);margin-top:10px;line-height:1.4;">Расчёт ориентировочный: площади и кромка считаются по размерам модели, количество петель — по высоте фасада (в 3D нарисовано по 2). Цены условные, замените их на вкладке «Цены».</div>';
+  html += '</table><div style="font-size:11px;color:var(--ink2);margin-top:10px;line-height:1.4;">Расчёт ориентировочный: площади и кромка считаются по размерам модели, количество петель и ручек совпадает с нарисованным в 3D. Цены условные, замените их на вкладке «Цены».</div>';
   return html;
 }
 
@@ -253,8 +264,10 @@ function costRender() {
   const body = document.getElementById('cost-body');
   document.getElementById('cost-tab-sum').classList.toggle('active', costTab === 'sum');
   document.getElementById('cost-tab-prices').classList.toggle('active', costTab === 'prices');
+  body.scrollTop = 0;
   if (costTab === 'sum') {
-    body.innerHTML = costRenderSum();
+    try { body.innerHTML = costRenderSum(); }
+    catch (e) { body.innerHTML = '<div style="padding:16px;color:#b00;">Ошибка расчёта: ' + e.message + '</div>'; }
   } else {
     body.innerHTML = costRenderPrices();
     body.querySelectorAll('input[data-pk]').forEach(inp => {
@@ -268,7 +281,7 @@ function costRender() {
   }
 }
 
-function costOpen() { costTab = 'sum'; costRender(); costModal.style.display = 'block'; }
+function costOpen() { costTab = 'sum'; costRender(); costModal.style.display = 'flex'; }
 function costClose() { costModal.style.display = 'none'; }
 costBtn.onclick = costOpen;
 document.getElementById('cost-close').onclick = costClose;
@@ -293,7 +306,7 @@ document.getElementById('cost-csv').onclick = () => {
 };
 
 // ---- МДФ панели (Kastamonu / Egger) ----
-let mdfBrand = 'kastamonu';
+let mdfBrand = 'egger';
 function mdfApply(d, el) {
   clearActive(el);
   document.getElementById('front-name').textContent = d.name;
@@ -307,7 +320,7 @@ function mdfBuild() {
   const tabs = document.createElement('div');
   tabs.className = 'mat-tabs';
   tabs.style.cssText = 'grid-column:1/-1;';
-  [['kastamonu', 'Kastamonu'], ['egger', 'Egger']].forEach(([id, label]) => {
+  [['egger', 'Egger'], ['agt', 'AGT']].forEach(([id, label]) => {
     const t = document.createElement('div');
     t.className = 'mat-tab' + (mdfBrand === id ? ' active' : '');
     t.textContent = label;
@@ -315,7 +328,14 @@ function mdfBuild() {
     tabs.appendChild(t);
   });
   box.appendChild(tabs);
-  const list = (typeof MDF_DECORS !== 'undefined' && MDF_DECORS[mdfBrand]) || [];
+  let list = [];
+  if (mdfBrand === 'egger') {
+    const codes = (typeof MDF_EGGER_CODES !== 'undefined') ? MDF_EGGER_CODES.map(c => String(c).toLowerCase()) : [];
+    const lib = (typeof LDSP_DECORS !== 'undefined') ? LDSP_DECORS : [];
+    codes.forEach(c => { const d = lib.find(x => String(x.name).toLowerCase() === c); if (d) list.push(d); });
+  } else {
+    list = (typeof MDF_AGT !== 'undefined') ? MDF_AGT : [];
+  }
   if (!list.length) {
     const h = document.createElement('div');
     h.style.cssText = 'grid-column:1/-1;font-size:12px;color:#5b5e66;line-height:1.4;';
@@ -333,6 +353,44 @@ function mdfBuild() {
   t.setAttribute('onclick', "setMaterialType(this,'МДФ Панели')");
   t.textContent = 'МДФ Панели';
   wood.parentElement.insertBefore(t, wood);
+})();
+
+// ---- точный подсчёт ручек: считаем, сколько реально нарисовано в 3D ----
+(function handleCounter() {
+  let n = 0, nh = 0;
+  const origHandle = window.makeHandle, origBuild = window.buildModuleGeometry, origHinge = window.makeHinge;
+  if (typeof origHandle !== 'function' || typeof origBuild !== 'function' || typeof origHinge !== 'function') return;
+  window.makeHandle = function () { n++; return origHandle.apply(this, arguments); };
+  window.makeHinge = function () { nh++; return origHinge.apply(this, arguments); };
+  // число петель на двери зависит от её высоты: до 1000 мм — 2, до 1500 — 3, до 2000 — 4
+  window.addHinges = function (pivot, side, doorH) {
+    const k = costHingeCount(doorH);
+    for (let i = 0; i < k; i++) makeHinge(pivot, side, 100 + (doorH - 200) * i / (k - 1));
+  };
+  window.buildModuleGeometry = function (group) {
+    n = 0; nh = 0;
+    const r = origBuild.apply(this, arguments);
+    if (group && group.userData) { group.userData.handleCount = n; group.userData.hingeCount = nh; }
+    return r;
+  };
+})();
+
+// ---- системы ящиков: свой список ----
+(function drawerSystems() {
+  if (typeof HARDWARE === 'undefined' || typeof fillSelect !== 'function') return;
+  const list = [
+    { id: 'generic', brand: 'Универсальные', name: 'Шариковые направляющие (ЛДСП ящик)', style: 'wood' },
+    { id: 'blum_tandembox', brand: 'Blum', name: 'TANDEMBOX', style: 'metal', sideH: 90, thk: 14, color: 0xe6e6e6 },
+    { id: 'blum_legrabox', brand: 'Blum', name: 'LEGRABOX', style: 'metal', sideH: 80, thk: 13, color: 0x7d8186 },
+    { id: 'blum_merivobox', brand: 'Blum', name: 'MERIVOBOX', style: 'metal', sideH: 90, thk: 13, color: 0xd9d9d9 },
+    { id: 'hettich_quadro', brand: 'Hettich', name: 'Quadro V6 скрытого монтажа (ЛДСП ящик)', style: 'wood' },
+    { id: 'hettich_innotech', brand: 'Hettich', name: 'InnoTech Atira', style: 'metal', sideH: 90, thk: 13, color: 0xe0e0e0 },
+    { id: 'makmart_indigo', brand: 'Makmart', name: 'Indigo', style: 'metal', sideH: 90, thk: 13, color: 0xcfd2d6 }
+  ];
+  HARDWARE.drawer.length = 0;
+  list.forEach(x => HARDWARE.drawer.push(x));
+  const sel = document.getElementById('drawer-select');
+  if (sel) { sel.innerHTML = ''; fillSelect(sel, HARDWARE.drawer); sel.value = currentDrawer; }
 })();
 
 // ---- связь с остальным интерфейсом ----
