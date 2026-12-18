@@ -7,11 +7,13 @@ const PRICE_DEFS = [
     ['ldsp_body', 'ЛДСП 16 мм (корпус)', 'м²', 800],
     ['front_ldsp', 'Фасады: ЛДСП 16 мм', 'м²', 800],
     ['front_film', 'Фасады: МДФ в плёнке', 'м²', 5000],
-    ['front_enamel', 'Фасады: ЛМДФ', 'м²', 3000],
+    ['front_enamel', 'Фасады: МДФ эмаль (условная цена)', 'м²', 6500],
+    ['front_panel_kastamonu', 'Фасады: МДФ панели Kastamonu', 'м²', 3000],
+    ['front_panel_egger', 'Фасады: МДФ панели Egger', 'м²', 3000],
     ['front_wood', 'Фасады: массив', 'м²', 14000],
     ['hdf', 'ЛХДФ 3 мм (задняя стенка)', 'м²', 200],
     ['cut_body', 'Распил и кромление корпуса', 'м²', 1000],
-    ['cut_front', 'Распил и кромка фасадов (ЛДСП и ЛМДФ)', 'м²', 1000]
+    ['cut_front', 'Распил и кромка фасадов (ЛДСП и МДФ панели)', 'м²', 1000]
   ]],
   ['Фурнитура', [
     ['hinge', 'Петля с доводчиком (универсальная)', 'шт.', 150],
@@ -31,14 +33,13 @@ const PRICE_DEFS = [
     ['ct_quartz', 'Кварц (условная цена)', 'м²', 55000]
   ]],
   ['Работа и прочее', [
-    ['assembly', 'Сборка и монтаж одного модуля (условная цена)', 'шт.', 1500],
     ['appliances', 'Техника, мойка, смесители (вручную)', 'сумма', 0],
-    ['delivery', 'Доставка и прочее (вручную)', 'сумма', 0],
-    ['markup', 'Наценка на себестоимость', '%', 30]
+    ['markup', 'Наценка на себестоимость', '%', 120],
+    ['delivery', 'Доставка (добавляется после наценки)', 'сумма', 2000]
   ]]
 ];
 
-const COST_STORE = 'kitchenPrices_v2';
+const COST_STORE = 'kitchenPrices_v3';
 const costPrices = {};
 let costCurrency = '₽';
 let costFrontType = 'front_ldsp';
@@ -124,7 +125,7 @@ function costModule(u, P) {
 
 function costCalc(P, frontKey, mods, ctInfo, hingeKey) {
   hingeKey = hingeKey || 'hinge';
-  const cutF = (frontKey === 'front_ldsp' || frontKey === 'front_enamel');
+  const cutF = (frontKey === 'front_ldsp' || frontKey.indexOf('front_panel') === 0);
   const w = 1 + P.waste / 100;
   const tot = { body: 0, front: 0, hdf: 0, edgeF: 0, edgeB: 0, hinges: 0, handles: 0, drawers: 0, legs: 0, lift: 0, liftN: 0, confirm: 0 };
   const perModule = [];
@@ -133,7 +134,7 @@ function costCalc(P, frontKey, mods, ctInfo, hingeKey) {
     Object.keys(tot).forEach(k => { tot[k] += r[k]; });
     const sum = r.body * w * P.ldsp_body + r.front * w * P[frontKey] + r.hdf * w * P.hdf +
       r.body * P.cut_body + (cutF ? r.front * P.cut_front : 0) + r.hinges * P[hingeKey] + r.handles * P.handle +
-      r.drawers * P.drawer + r.legs * P.leg + r.confirm * P.confirm + r.lift + P.assembly;
+      r.drawers * P.drawer + r.legs * P.leg + r.confirm * P.confirm + r.lift;
     perModule.push({ u, sum });
   });
   const lines = [
@@ -153,13 +154,12 @@ function costCalc(P, frontKey, mods, ctInfo, hingeKey) {
     if (ctInfo.type === 'post') lines.push(['Столешница', ctInfo.name, ctInfo.len / 1000, 'м.п.', P.ct_post]);
     else lines.push(['Столешница', ctInfo.name + ', длина ' + Math.round(ctInfo.len) + ' мм', ctInfo.area, 'м²', P['ct_' + ctInfo.type]]);
   }
-  lines.push(['Работа и прочее', 'Сборка и монтаж модулей', mods.length, 'шт.', P.assembly]);
   if (P.appliances) lines.push(['Работа и прочее', 'Техника, мойка, смесители', 1, 'сумма', P.appliances]);
-  if (P.delivery) lines.push(['Работа и прочее', 'Доставка и прочее', 1, 'сумма', P.delivery]);
   const rows = lines.filter(l => l[2] > 0.0001).map(l => ({ group: l[0], name: l[1], qty: l[2], unit: l[3], price: l[4], sum: l[2] * l[4] }));
   const cost = rows.reduce((s, x) => s + x.sum, 0);
-  const price = cost * (1 + P.markup / 100);
-  return { rows, cost, price, tot, perModule };
+  const markupSum = cost * P.markup / 100;
+  const price = cost + markupSum + P.delivery;
+  return { rows, cost, markupSum, delivery: P.delivery, price, tot, perModule };
 }
 // ==/PURE==
 
@@ -223,7 +223,8 @@ function costRenderSum() {
   html += '</table>';
   html += '<div style="margin-top:14px;padding:14px;border-radius:18px;background:rgba(255,255,255,.45);font-size:14px;">' +
     '<div style="display:flex;justify-content:space-between;"><span>Себестоимость</span><b>' + costFmt(res.cost) + '</b></div>' +
-    '<div style="display:flex;justify-content:space-between;margin-top:4px;color:var(--ink2);"><span>Наценка ' + costPrices.markup + '%</span><span>' + costFmt(res.price - res.cost) + '</span></div>' +
+    '<div style="display:flex;justify-content:space-between;margin-top:4px;color:var(--ink2);"><span>Наценка ' + costPrices.markup + '%</span><span>' + costFmt(res.markupSum) + '</span></div>' +
+    '<div style="display:flex;justify-content:space-between;margin-top:4px;color:var(--ink2);"><span>Доставка</span><span>' + costFmt(res.delivery) + '</span></div>' +
     '<div style="display:flex;justify-content:space-between;margin-top:8px;font-size:18px;color:var(--accent);"><b>Цена для клиента</b><b>' + costFmt(res.price) + '</b></div></div>';
   html += '<h3>Себестоимость по модулям</h3><table style="width:100%;border-collapse:collapse;font-size:13px;">';
   res.perModule.forEach((p, i) => {
@@ -281,6 +282,7 @@ document.getElementById('cost-csv').onclick = () => {
   res.rows.forEach(x => { csv += [x.group, x.name, costQty(x.qty), x.unit, Math.round(x.price), Math.round(x.sum)].map(q).join(';') + '\n'; });
   csv += ['', 'Себестоимость', '', '', '', Math.round(res.cost)].map(q).join(';') + '\n';
   csv += ['', 'Наценка %', '', '', '', costPrices.markup].map(q).join(';') + '\n';
+  csv += ['', 'Доставка', '', '', '', Math.round(res.delivery)].map(q).join(';') + '\n';
   csv += ['', 'Цена для клиента', '', '', '', Math.round(res.price)].map(q).join(';') + '\n\n';
   csv += ['Модуль', 'Ширина', 'Высота', 'Глубина', 'Стена', 'Себестоимость'].map(q).join(';') + '\n';
   res.perModule.forEach(p => { const u = p.u; csv += [COST_NAMES[u.type] || u.type, u.W, u.H + u.Legs_H, u.D, COST_WALLS[u.wall] || '', Math.round(p.sum)].map(q).join(';') + '\n'; });
@@ -290,12 +292,60 @@ document.getElementById('cost-csv').onclick = () => {
   a.click();
 };
 
+// ---- МДФ панели (Kastamonu / Egger) ----
+let mdfBrand = 'kastamonu';
+function mdfApply(d, el) {
+  clearActive(el);
+  document.getElementById('front-name').textContent = d.name;
+  doorMat.roughness = 0.4;
+  if (!d.file) { setSurface(doorMat, d.color || '#ffffff'); return; }
+  loadDecorTexture(d, (tex) => setSurface(doorMat, 0xffffff, tex));
+}
+function mdfBuild() {
+  const box = document.getElementById('front-palette');
+  box.innerHTML = '';
+  const tabs = document.createElement('div');
+  tabs.className = 'mat-tabs';
+  tabs.style.cssText = 'grid-column:1/-1;';
+  [['kastamonu', 'Kastamonu'], ['egger', 'Egger']].forEach(([id, label]) => {
+    const t = document.createElement('div');
+    t.className = 'mat-tab' + (mdfBrand === id ? ' active' : '');
+    t.textContent = label;
+    t.onclick = () => { mdfBrand = id; costFrontType = 'front_panel_' + id; mdfBuild(); };
+    tabs.appendChild(t);
+  });
+  box.appendChild(tabs);
+  const list = (typeof MDF_DECORS !== 'undefined' && MDF_DECORS[mdfBrand]) || [];
+  if (!list.length) {
+    const h = document.createElement('div');
+    h.style.cssText = 'grid-column:1/-1;font-size:12px;color:#5b5e66;line-height:1.4;';
+    h.textContent = 'Декоры ещё не добавлены. Цена в смете уже считается по выбранному бренду.';
+    box.appendChild(h);
+  }
+  list.forEach(d => addSwatch(box, d, mdfApply));
+  document.getElementById('front-name').textContent = '';
+}
+(function addPanelTab() {
+  const wood = document.querySelector('.mat-tab[onclick*="Дерево"]');
+  if (!wood) return;
+  const t = document.createElement('div');
+  t.className = 'mat-tab';
+  t.setAttribute('onclick', "setMaterialType(this,'МДФ Панели')");
+  t.textContent = 'МДФ Панели';
+  wood.parentElement.insertBefore(t, wood);
+})();
+
 // ---- связь с остальным интерфейсом ----
 (function hook() {
   const origMat = window.setMaterialType;
   const MAP = { 'ЛДСП': 'front_ldsp', 'МДФ Пленка': 'front_film', 'МДФ Эмаль': 'front_enamel', 'Дерево': 'front_wood' };
   if (typeof origMat === 'function') {
-    window.setMaterialType = function (tab, type) { costFrontType = MAP[type] || 'front_ldsp'; return origMat(tab, type); };
+    window.setMaterialType = function (tab, type) {
+      costFrontType = (type === 'МДФ Панели') ? 'front_panel_' + mdfBrand : (MAP[type] || 'front_ldsp');
+      const r = origMat(tab, type);
+      if (type === 'МДФ Панели') mdfBuild();
+      return r;
+    };
   }
   const origPresent = window.setPresent;
   if (typeof origPresent === 'function') {
