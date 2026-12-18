@@ -233,19 +233,21 @@ let selectedModule = null;
 let presentMode = false;
 
 // ---- размещение по стенам, стыковка ----
-const GAP = 60, SNAP = 70, FP_W = 50;
+const GAP = 60, SNAP = 70, FP_W = 50, TOWER_GAP = 10;
+function layerOf(u) { return (u.type === 'wall1' || u.type === 'wall2' || u.type === 'wallLift' || u.type === 'mezz') ? 'up' : 'floor'; }
+function modGap(u) { return (u.type === 'tower' || layerOf(u) === 'up') ? TOWER_GAP : GAP; }
 function footW(u) { return u.W + ((u.fp && u.fp !== 'none') ? FP_W : 0); }
 function fpOffset(u) {
   if (!u.fp || u.fp === 'none') return 0;
   const lowSide = (u.wall === 'left') ? 'right' : 'left';
   return (u.fp === lowSide) ? FP_W : 0;
 }
-function sideStart(wall) {
+function sideStart(wall, layer) {
   let start = 0;
   modules.forEach(o => {
     const u = o.userData;
-    if (u.wall !== 'back') return;
-    const depth = GAP + u.D + u.T;
+    if (u.wall !== 'back' || layerOf(u) !== layer) return;
+    const depth = modGap(u) + u.D + u.T;
     const touches = (wall === 'left') ? (u.s < depth) : (u.s + footW(u) > wallLength - depth);
     if (touches) start = Math.max(start, depth);
   });
@@ -254,14 +256,14 @@ function sideStart(wall) {
 function wallRange(m, wall) {
   const F = footW(m.userData);
   if (wall === 'back') return [0, Math.max(0, wallLength - F)];
-  const lo = sideStart(wall);
+  const lo = sideStart(wall, layerOf(m.userData));
   return [lo, Math.max(lo, roomDepth - F)];
 }
 function placeModule(m) {
-  const u = m.userData, a = u.s + fpOffset(u);
-  if (u.wall === 'left') { m.rotation.y = Math.PI / 2; m.position.set(GAP, 0, a + u.W); }
-  else if (u.wall === 'right') { m.rotation.y = -Math.PI / 2; m.position.set(wallLength - GAP, 0, a); }
-  else { m.rotation.y = 0; m.position.set(a, 0, GAP); }
+  const u = m.userData, a = u.s + fpOffset(u), g = modGap(u), y = u.mountY || 0;
+  if (u.wall === 'left') { m.rotation.y = Math.PI / 2; m.position.set(g, y, a + u.W); }
+  else if (u.wall === 'right') { m.rotation.y = -Math.PI / 2; m.position.set(wallLength - g, y, a); }
+  else { m.rotation.y = 0; m.position.set(a, y, g); }
 }
 function snapAlong(m, wall, s) {
   const F = footW(m.userData);
@@ -281,7 +283,7 @@ function firstFreeAlong(m, wall) {
   const [lo, hi] = wallRange(m, wall);
   let end = lo;
   modules.forEach(o => {
-    if (o === m || o.userData.wall !== wall) return;
+    if (o === m || o.userData.wall !== wall || layerOf(o.userData) !== layerOf(m.userData)) return;
     end = Math.max(end, o.userData.s + footW(o.userData));
   });
   return (end <= hi) ? end : lo;
@@ -442,7 +444,7 @@ function addHinges(pivot, side, doorH) { [100, doorH - 100].forEach(y => makeHin
 function facadeWidths(u) {
   const W = u.W;
   if (u.type === 'tower') return (u.upper === 'double') ? [(W - 6) / 2, (W - 6) / 2] : [W - 4];
-  if (u.type === 'door2') { const l = (W - 6) / 2; return [l, l]; }
+  if (u.type === 'door2' || u.type === 'wall2' || u.type === 'mezz') { const l = (W - 6) / 2; return [l, l]; }
   if (u.type === 'corner') {
     const dW = Math.min(600, Math.max(350, W - 650));
     return u.side === 'left' ? [W - dW - 6, dW] : [dW, W - dW - 6];
@@ -633,7 +635,7 @@ function addDrawerUnit(group, W, D, T, baseY, frontH, frontW, ds) {
   makeBox(12, 10, boxD * 0.9, railMat, T + 6, startY + 2, startZ, dGroup);
   makeBox(12, 10, boxD * 0.9, railMat, startX + boxW + 2, startY + 2, startZ, dGroup);
   group.add(dGroup);
-  dGroup.userData = { isOpen: false, targetZ: 0, type: 'drawer', openZ: 380 };
+  dGroup.userData = { isOpen: false, targetZ: 0, type: 'drawer', openZ: 380, baseZ: D };
   front.userData = { parentPivot: dGroup };
   group.userData.interactiveObjects.push(front);
 }
@@ -656,13 +658,15 @@ function buildModuleGeometry(group, type, W, H = 760, D = 500, T = 16, Legs_H = 
   while (group.children.length > 0) group.remove(group.children[0]);
   group.liftRig = null; group.liftPivot = null;
   const old = group.userData || {};
+  const isUp = (layerOf({ type }) === 'up');
   const side = old.side || 'left', wall = old.wall || 'back', s = old.s || 0;
-  const fp = (type === 'corner') ? 'none' : (old.fp || 'none');
-  const upper = old.upper || 'single', lift = !!old.lift, liftH = old.liftH || 400;
+  const fp = (type === 'corner' || isUp) ? 'none' : (old.fp || 'none');
+  const upper = old.upper || 'single', upperHandle = old.upperHandle || 'right', lift = !!old.lift, liftH = old.liftH || 400;
+  const mountY = old.mountY || 0;
   const liftMech = old.liftMech || 'none', liftOpen = old.liftOpen || 'handle';
   const shelves = (old.shelves !== undefined) ? old.shelves : true;
   const shelfGap = old.shelfGap || 340, shelfStep = old.shelfStep || 10;
-  group.userData = { type, W, H, D, T, Legs_H, side, wall, s, fp, upper, lift, liftH, liftMech, liftOpen, shelves, shelfGap, shelfStep, interactiveObjects: [] };
+  group.userData = { type, W, H, D, T, Legs_H, side, wall, s, fp, upper, upperHandle, lift, liftH, liftMech, liftOpen, shelves, shelfGap, shelfStep, mountY, interactiveObjects: [] };
 
   const fw = facadeWidths(group.userData);
   const label = makeLabel(type === 'tower'
@@ -672,14 +676,15 @@ function buildModuleGeometry(group, type, W, H = 760, D = 500, T = 16, Legs_H = 
   label.visible = !presentMode;
   group.add(label);
 
-  const legGeo = new THREE.CylinderGeometry(20, 20, Legs_H, 16);
-  [[50, 50], [W - 50, 50], [50, D - 70], [W - 50, D - 70]].forEach(([x, z]) => {
-    const leg = new THREE.Mesh(legGeo, legMat);
-    leg.castShadow = true; leg.position.set(x, Legs_H / 2, z);
-    group.add(leg);
-  });
-
-  makeBox(W, Legs_H, T, doorMat, 0, 0, D - 50, group);
+  if (!isUp) {
+    const legGeo = new THREE.CylinderGeometry(20, 20, Legs_H, 16);
+    [[50, 50], [W - 50, 50], [50, D - 70], [W - 50, D - 70]].forEach(([x, z]) => {
+      const leg = new THREE.Mesh(legGeo, legMat);
+      leg.castShadow = true; leg.position.set(x, Legs_H / 2, z);
+      group.add(leg);
+    });
+    makeBox(W, Legs_H, T, doorMat, 0, 0, D - 50, group);
+  }
   makeBox(W - 4, H - 4, 3, hdfMat, 2, Legs_H + 2, 0, group);
   if (fp !== 'none') {
     const fx = (fp === 'left') ? -FP_W : W;
@@ -690,7 +695,7 @@ function buildModuleGeometry(group, type, W, H = 760, D = 500, T = 16, Legs_H = 
   makeBox(T, H - T, D, bodyMat, 0, Legs_H + T, 0, group);
   makeBox(T, H - T, D, bodyMat, W - T, Legs_H + T, 0, group);
   const topY = Legs_H + H - T;
-  if (type === 'tower') {
+  if (type === 'tower' || isUp) {
     makeBox(W - 2 * T, T, D, bodyMat, T, topY, 0, group);
   } else {
     makeBox(W - 2 * T, T, 80, bodyMat, T, topY, 0, group);
@@ -698,6 +703,7 @@ function buildModuleGeometry(group, type, W, H = 760, D = 500, T = 16, Legs_H = 
   }
 
   const midShelfY = Legs_H + T + (H - 2 * T) / 2;
+  const hy = isUp ? 110 : H - 110;
 
   if (type === 'tower') {
     const dZ = 360, ovenH = 600, mwH = 390;
@@ -756,19 +762,35 @@ function buildModuleGeometry(group, type, W, H = 760, D = 500, T = 16, Legs_H = 
       const leafW = (W - 6) / 2;
       addDoorLeaf(group, 2, yF, 0, leafW, fH, T, D, 1, leafW - 18, 100, -Math.PI / 2);
       addDoorLeaf(group, W - 2, yF, -leafW, leafW, fH, T, D, -1, -leafW + 18, 100, Math.PI / 2);
+    } else if (upperHandle === 'left') {
+      addDoorLeaf(group, W - 2, yF, -(W - 4), W - 4, fH, T, D, -1, -(W - 4) + 34, 100, Math.PI / 2);
     } else {
       addDoorLeaf(group, 2, yF, 0, W - 4, fH, T, D, 1, W - 38, 100, -Math.PI / 2);
     }
 
-  } else if (type === 'door1') {
+  } else if (type === 'door1' || type === 'wall1') {
     makeBox(W - 2 * T - 2, T, D - 20, bodyMat, T + 1, midShelfY, 0, group);
-    addDoorLeaf(group, 2, Legs_H + 2, 0, W - 4, H - 4, T, D, 1, W - 38, H - 110, -Math.PI / 2);
+    addDoorLeaf(group, 2, Legs_H + 2, 0, W - 4, H - 4, T, D, 1, W - 38, hy, -Math.PI / 2);
 
-  } else if (type === 'door2') {
-    makeBox(W - 2 * T - 2, T, D - 20, bodyMat, T + 1, midShelfY, 0, group);
+  } else if (type === 'door2' || type === 'wall2' || type === 'mezz') {
+    if (type !== 'mezz') makeBox(W - 2 * T - 2, T, D - 20, bodyMat, T + 1, midShelfY, 0, group);
     const leafW = (W - 6) / 2;
-    addDoorLeaf(group, 2, Legs_H + 2, 0, leafW, H - 4, T, D, 1, leafW - 18, H - 110, -Math.PI / 2);
-    addDoorLeaf(group, W - 2, Legs_H + 2, -leafW, leafW, H - 4, T, D, -1, -leafW + 18, H - 110, Math.PI / 2);
+    addDoorLeaf(group, 2, Legs_H + 2, 0, leafW, H - 4, T, D, 1, leafW - 18, hy, -Math.PI / 2);
+    addDoorLeaf(group, W - 2, Legs_H + 2, -leafW, leafW, H - 4, T, D, -1, -leafW + 18, hy, Math.PI / 2);
+
+  } else if (type === 'wallLift') {
+    makeBox(W - 2 * T - 2, T, D - 20, bodyMat, T + 1, midShelfY, 0, group);
+    const fH = H - 4;
+    const pF = new THREE.Group();
+    pF.position.set(2, Legs_H + H - 2, D);
+    const dF = makeBox(W - 4, fH, T, doorMat, 0, -fH, 0, pF);
+    makeHandle(pF, 'h', (W - 4) / 2, -fH + 50, Math.min(200, W - 100));
+    group.add(pF);
+    pF.userData = { isOpen: false, targetAngle: 0, openAngle: -1.75, type: 'flap' };
+    dF.userData = { parentPivot: pF };
+    group.userData.interactiveObjects.push(dF);
+    group.liftPivot = pF;
+    buildLiftRig(group, pF, W, T, D, Legs_H + H, liftMech);
 
   } else if (type === 'corner') {
     makeBox(W - 2 * T - 2, T, D - 20, bodyMat, T + 1, midShelfY, 0, group);

@@ -1,4 +1,4 @@
-const CACHE = 'kitchen-v1';
+const CACHE = 'kitchen-v2';
 const CORE = ['./', 'index.html', 'app1.js', 'app2.js', 'app3.js', 'manifest.json',
   'icon-192.png', 'icon-512.png', 'textures/decors.js', 'textures/countertops/decors.js', 'models/handles/handles.js'];
 
